@@ -15,7 +15,7 @@ export function RegisterScreen() {
         <DayRange range={range} onChange={setRange} />
         <button type="button" disabled={!rows.data?.length} onClick={() => window.print()}>{t("Print")}</button></div></div>
       <Loaded from={rows}>{(all) => all.length === 0 ? <p className="quiet">{t("No controlled medicine was sold on these days.")}</p> : <>
-        <div className="scroll"><Entries rows={all} /></div>
+        <div className="scroll" role="region" aria-label={t("Register")} tabIndex={0}><Entries rows={all} /></div>
         {createPortal(<div className="print-only on-paper"><h1><bdi>{settings.shopName}</bdi></h1>
           <p>{t("Controlled medicines")}, <bdi dir="ltr">{day(range.from)} – {day(range.to)}</bdi></p><Entries rows={all} /></div>, document.body)}
       </>}</Loaded>
