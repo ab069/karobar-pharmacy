@@ -57,7 +57,13 @@ test("a cashier can't sell a prescription medicine, but a pharmacist can, and th
   await pay(page);
   await expect(page.getByRole("dialog").getByText("Confirm the prescription before you take payment")).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByLabel(/I have seen the prescription/).check();
+  const seen = page.getByLabel(/I have seen the prescription/);
+  await seen.check();
+  // The tick was for one medicine, so adding another asks again.
+  await page.getByRole("button", { name: /^Augmentin/ }).click();
+  await expect(seen).not.toBeChecked();
+  await page.getByRole("button", { name: "Remove Augmentin 625mg" }).click();
+  await seen.check();
   await page.getByLabel("Patient").fill("Hina Aslam");
   await page.getByLabel("ID card number").fill("61101-0000000-0");
   await page.getByLabel("Doctor", { exact: true }).fill("Dr Farooq Ahmed");
@@ -118,6 +124,51 @@ test("a manager receives a batch, sees what is going off, and traces a recall", 
   await page.getByRole("button", { name: "Who bought Tramal 50mg TR0915" }).click();
   await expect(page.getByRole("dialog").getByRole("row", { name: /#\d/ })).toContainText("10");
   await accessible(page);
+  await page.keyboard.press("Escape");
+
+  // A recall often comes after the last pack is sold.
+  const id = crypto.randomUUID();
+  await send(page, "/medicines", { id, name: "Flagyl 400mg", price: 500, cost: 300, stock: 2_000, control: "free", number: "FL9", expiry: inDays(90), barcode: null, unit: "pc", taxRate: 0, reorderLevel: 0 });
+  await send(page, "/sales", { id: crypto.randomUUID(), lines: [{ itemId: id, qty: 2_000 }], payments: [{ method: "card", tendered: 1_000 }], expectedTotal: 1_000 });
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("button", { name: "Next 90 days" }).click();
+  await page.getByRole("searchbox").fill("FL9");
+  await page.getByRole("button", { name: "Search every batch, sold out ones too" }).click();
+  await expect(page.getByRole("row", { name: /Flagyl/ })).toContainText("Sold out");
+  await expect(page.getByRole("button", { name: /Write off/ })).toHaveCount(0);
+  await accessible(page);
+  await page.getByRole("button", { name: "Who bought Flagyl 400mg FL9" }).click();
+  await expect(page.getByRole("dialog").getByRole("row", { name: /#\d/ })).toContainText("2");
+});
+
+test("imported medicines are sorted before a cashier sells them, and an old form undoes nothing", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, "owner");
+  const ids = Array.from({ length: 3 }, () => crypto.randomUUID());
+  await send(page, "/items/import", { items: ["Lexotanil 3mg", "Disprin", "Strepsils"].map((name, i) => ({ id: ids[i], name, price: 400, stock: 20_000 })) });
+  await link(page, "Medicines");
+  await expect(page.getByRole("status").filter({ hasText: "Nobody has said yet" })).toContainText("3");
+  await page.getByRole("button", { name: "Sort them now" }).click();
+  const sort = page.getByRole("dialog");
+  await sort.getByRole("searchbox").fill("lexo");
+  await sort.getByLabel("Lexotanil 3mg").check();
+  await accessible(page);
+  await shot(page, "6-sort");
+  await sort.getByRole("button", { name: "Controlled: prescription and register" }).click();
+  await expect(sort.getByLabel("Lexotanil 3mg")).toHaveCount(0);
+  await sort.getByLabel("All 2 shown").check();
+  await sort.getByRole("button", { name: "Anyone" }).click();
+  await expect(sort).toContainText("All sorted.");
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Nobody has said yet")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Disprin", exact: true }).click();
+  const res = await page.request.patch(`/api/medicines/${ids[1]}`, { data: { price: 650, control: "prescription" }, headers: { "x-karobar": "1" } });
+  expect(res.ok()).toBe(true);
+  await page.getByLabel("Name", { exact: true }).fill("Disprin 300mg");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("row", { name: /Disprin 300mg/ })).toContainText("6.50");
+  expect(await (await page.request.get("/api/medicines")).json()).toContainEqual({ itemId: ids[1], control: "prescription" });
 });
 
 test("works in Urdu on a phone", async ({ page }) => {

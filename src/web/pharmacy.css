@@ -3,6 +3,7 @@
 .sum .rx input { width: 100%; text-align: start; }
 .sum .rx [type="checkbox"] { width: 1.25rem; flex: none; }
 .rx .pair { display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
+.rx .pair:has(.hint) { align-items: start; }
 /* The bill grows with the form, so the pay button stays inside it. */
 .till .bill:has(.rx) { height: auto; }
 .rx.short { display: block; }
@@ -12,3 +13,9 @@
   .on-paper { max-width: none; padding: 10mm; font-size: 10pt; }
   .on-paper table { width: 100%; }
 }
+
+.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; max-width: 70rem; margin: 0 auto 1rem; padding: .75rem 1rem; border-inline-start: 4px solid #c98a12; background: #fff; }
+.notice p { margin: 0; flex: 1 1 20rem; }
+.sorting { margin: 0; padding: 0; list-style: none; max-height: 40dvh; overflow-y: auto; border-block: 1px solid var(--rule); }
+.sorting li + li { border-top: 1px solid var(--rule); }
+td > small { display: block; }

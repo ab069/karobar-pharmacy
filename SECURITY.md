@@ -9,6 +9,7 @@ Karobar runs on a shop's own computer and is used over the shop's network. In or
 | Threat | What stops it |
 |---|---|
 | Staff hiding theft: deleting a sale, giving friends big discounts, false refunds | Sales, payments, stock and cash records are append-only in the database. Discounts over 10%, all refunds, going over a credit limit and correcting a customer's balance need a manager. Every such action is in the activity log. |
+| Selling a controlled medicine that nobody marked as controlled | A new medicine can't be saved until someone chooses who may buy it. Imported ones can be sold only by a pharmacist or manager, who confirms that each was checked, until a manager sorts them. |
 | Selling a controlled medicine without a record | The sale and its register entry are saved together or not at all. The server decides which medicines need one, and the database refuses to change or delete an entry. |
 | Hiding a controlled medicine by marking it "Anyone" | Only a manager can change who may buy a medicine, and the change is logged with the old and new setting. |
 | Patients' names and ID card numbers leaking | Only pharmacists, managers and the owner can open the register, and only for their own branch. They are not written to the activity log. Backups contain them, so keep backups private. |

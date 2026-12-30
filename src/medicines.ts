@@ -1,16 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import { can, MAX_QTY, type Item, type Me } from "karobar-core/shared";
 import {
-  alreadySaved, AppError, audit, createItem, dayRange, type Db, getSettings, idParam, inDays, itemColumns, money, notFound, type OnSale, type Tx, updateItem,
+  alreadySaved, AppError, audit, createItem, dayRange, type Db, getSettings, idParam, inDays, itemColumns, money, notFound, type OnSale, type Tx, updateItem, visibleBranch,
 } from "karobar-core/server";
 import { z } from "zod";
-import { type Batch, type BatchSale, controls, type Medicine, type RegisterRow } from "./shared.ts";
+import { type Batch, type BatchList, type BatchSale, controls, type Medicine, type Recall, type RegisterRow } from "./shared.ts";
 
 const text = (max: number) => z.string().trim().max(max);
 const batchFields = { number: text(40).default(""), expiry: z.iso.date().nullable().default(null) };
 const needsDate = (b: { number: string; expiry: string | null }) => b.number === "" || b.expiry !== null;
 const dateMissing = "A batch number needs its expiry date";
-const prescription = z.object({ patient: text(120).min(1), idCard: text(30), doctor: text(120).min(1), doctorReg: text(40), dated: z.iso.date() });
+const prescription = z.object({ patient: text(120).min(1), idCard: text(30).min(1), doctor: text(120).min(1), doctorReg: text(40), dated: z.iso.date() });
 
 /** Puts goods into a batch, and into stock. The database refuses to let the two disagree. */
 async function receive(tx: Tx, me: Me, itemId: string, goods: { id?: string; qty: number; number: string; expiry: string | null; reason: string }) {
@@ -38,26 +38,49 @@ export const onSale: OnSale = async (tx, sale, { me, extra }) => {
       and exists (select from batches x where x.item_id = b.item_id and x.branch_id = b.branch_id and x.qty > 0 and x.expiry <= pharmacy_today()) limit 1`;
   if (stale) throw new AppError(409, "expired", `${stale.name}: there is not enough left that has not expired`);
 
-  const watched = await tx<{ name: string; control: Medicine["control"] }[]>`select distinct l.name, m.control
-    from sale_lines l join medicines m on m.item_id = l.item_id where l.sale_id = ${sale.id} and m.control <> 'free'`;
+  const watched = await tx<{ lineId: string; name: string; itemId: string; control: Medicine["control"]; traced: boolean }[]>`
+    select l.id as line_id, l.name, l.item_id, coalesce(d.control, 'unsorted') as control, coalesce((select bool_and(b.number <> '')
+      from stock_movements k join batch_movements m on m.movement_id = k.id join batches b on b.id = m.batch_id
+      where k.sale_id = l.sale_id and k.item_id = l.item_id), false) as traced
+    from sale_lines l left join medicines d on d.item_id = l.item_id where l.sale_id = ${sale.id} and d.control is distinct from 'free'`;
   if (watched.length === 0) return;
   if (!can(me, "medicines.dispense")) throw new AppError(403, "needs_pharmacist", "A pharmacist has to sell this. It needs a prescription.");
-  const given = z.object({ seen: z.literal(true), prescription: z.unknown().optional() }).safeParse(extra);
-  if (!given.success) throw new AppError(422, "no_prescription", "Confirm the prescription before you take payment");
-  if (!watched.some((w) => w.control === "controlled")) return;
+  const given = z.object({ seen: z.array(z.uuid()).max(500), prescription: z.unknown().optional() }).safeParse(extra);
+  if (!given.success || watched.some((w) => !given.data.seen.includes(w.itemId))) throw new AppError(422, "no_prescription", "Confirm the prescription before you take payment");
+  const controlled = watched.filter((w) => w.control === "controlled");
+  if (controlled.length === 0) return;
+  const untraced = controlled.find((w) => !w.traced);
+  if (untraced) throw new AppError(409, "no_batch", `${untraced.name}: write down its batch number and expiry date first`);
   const paper = prescription.safeParse(given.data.prescription);
-  if (!paper.success) throw new AppError(422, "no_prescription", "A controlled medicine needs the patient and doctor written down");
+  if (!paper.success) throw new AppError(422, "no_prescription", "A controlled medicine needs the patient, their ID card and the doctor written down");
   const [{ future } = { future: true }] = await tx<{ future: boolean }[]>`select ${paper.data.dated}::date > pharmacy_today() as future`;
   if (future) throw new AppError(422, "bad_date", "The prescription is dated in the future");
   await tx`insert into prescriptions ${tx({ ...paper.data, saleId: sale.id, checkedBy: me.id })}`;
+  await tx`insert into controlled_lines ${tx(controlled.map((w) => ({ lineId: w.lineId })))}`;
 };
 
 export function medicineRoutes(app: FastifyInstance, sql: Db): void {
-  /** Only the ones that need something at the till. */
+  /** Only the ones that need something at the till, and those nobody has sorted. */
   app.get("/api/medicines", { config: { permission: "items.read" } }, async () =>
-    sql<Medicine[]>`select item_id, control from medicines where control <> 'free'`);
+    sql<Medicine[]>`select i.id as item_id, coalesce(m.control, 'unsorted') as control
+      from items i left join medicines m on m.item_id = i.id where m.control is distinct from 'free'`);
 
   const control = z.object({ control: z.enum(controls) });
+  /** Says who may buy many medicines at once, such as after an import. Leaves alone what someone has already sorted. */
+  app.post("/api/medicines/sort", { config: { permission: "items.write" } }, async (req) => {
+    const body = control.extend({ itemIds: z.array(z.uuid()).min(1).max(5_000) }).parse(req.body);
+    return sql.begin(async (tx) => {
+      const sorted = await tx<{ id: string; name: string }[]>`with sorted as (
+          insert into medicines select id, ${body.control} from items where id = any(${body.itemIds}::uuid[]) order by id on conflict (item_id) do nothing returning item_id)
+        select i.id, i.name from sorted join items i on i.id = sorted.item_id`;
+      if (sorted.length > 0) {
+        await tx`insert into audit_log ${tx(sorted.map(({ id, name }) => ({ staffId: req.me.id, action: "medicine.control", entityId: id,
+          detail: tx.json({ name, from: { control: "unsorted" }, to: { control: body.control } }) })))}`;
+      }
+      return { sorted: sorted.length };
+    });
+  });
+
   app.post("/api/medicines", { config: { permission: "items.write" } }, async (req, reply) => {
     const body = control.extend({ ...batchFields, stock: z.int().min(0).max(MAX_QTY).default(0) }).refine(needsDate, dateMissing).parse(req.body);
     const item = await sql.begin(async (tx) => {
@@ -70,13 +93,13 @@ export function medicineRoutes(app: FastifyInstance, sql: Db): void {
   });
   app.patch("/api/medicines/:id", { config: { permission: "items.write" } }, async (req) => {
     const { id } = idParam.parse(req.params);
-    const body = control.parse(req.body);
+    const body = control.partial().parse(req.body);
     return sql.begin(async (tx) => {
       const item = await updateItem(tx, req.me, id, req.body);
       const [was] = await tx<Medicine[]>`select control from medicines where item_id = ${id}`;
-      await tx`insert into medicines ${tx({ ...body, itemId: id })} on conflict (item_id) do update set control = ${body.control}`;
-      if ((was?.control ?? "free") !== body.control) {
-        await audit(tx, req.me.id, "medicine.control", id, { name: item.name, from: { control: was?.control ?? "free" }, to: body });
+      if (body.control && body.control !== was?.control) {
+        await tx`insert into medicines ${tx({ control: body.control, itemId: id })} on conflict (item_id) do update set control = ${body.control}`;
+        await audit(tx, req.me.id, "medicine.control", id, { name: item.name, from: { control: was?.control ?? "unsorted" }, to: body });
       }
       return item;
     });
@@ -109,14 +132,19 @@ export function medicineRoutes(app: FastifyInstance, sql: Db): void {
 
   const show = { "expired": sql`and b.expiry <= pharmacy_today()`, "soon": sql`and b.expiry <= pharmacy_today() + 90`,
     "later": sql`and b.expiry <= pharmacy_today() + 180`, "undated": sql`and b.expiry is null`, "all": sql`` };
-  app.get("/api/batches", { config: { permission: "stock.write" } }, async (req) => {
+  /** A search through all of them also finds batches that sold out, and for the owner those of other branches, because a recall starts here. */
+  app.get("/api/batches", { config: { permission: "stock.write" } }, async (req): Promise<BatchList> => {
     const query = z.object({ show: z.enum(["expired", "soon", "later", "undated", "all"]), q: text(80).default("") }).parse(req.query);
     const like = `%${query.q.replace(/[\\%_]/g, "\\$&")}%`;
-    return sql<Batch[]>`select b.id, b.item_id, i.name, i.unit, b.number, to_char(b.expiry, 'YYYY-MM-DD') as expiry, b.qty,
-        round(b.qty * i.cost / 1000.0)::bigint as value, coalesce(b.expiry <= pharmacy_today(), false) as expired
-      from batches b join items i on i.id = b.item_id
-      where b.branch_id = ${req.me.branchId} and b.qty <> 0 and i.track_stock and (i.name ilike ${like} or i.alias ilike ${like} or b.number ilike ${like}) ${show[query.show]}
-      order by b.expiry nulls last, i.name limit 500`;
+    const everything = query.show === "all" && query.q !== "";
+    const at = everything ? visibleBranch(req.me) : req.me.branchId;
+    const rows = await sql<(Batch & { count: number; allValue: number })[]>`select b.id, b.item_id, i.name, i.unit, b.number, to_char(b.expiry, 'YYYY-MM-DD') as expiry, b.qty,
+        round(b.qty * i.cost / 1000.0)::bigint as value, coalesce(b.expiry <= pharmacy_today(), false) as expired, h.name as branch_name, b.branch_id = ${req.me.branchId} as here,
+        count(*) over ()::int as count, (sum(round(b.qty * i.cost / 1000.0)) over ())::bigint as all_value
+      from batches b join items i on i.id = b.item_id join branches h on h.id = b.branch_id
+      where true ${at ? sql`and b.branch_id = ${at}` : sql``} ${everything ? sql`` : sql`and b.qty <> 0`} and i.track_stock and (i.name ilike ${like} or i.alias ilike ${like} or b.number ilike ${like}) ${show[query.show]}
+      order by b.expiry nulls last, i.name, b.id limit 500`;
+    return { batches: [...rows], count: rows[0]?.count ?? 0, value: rows[0]?.allValue ?? 0 };
   });
 
   /** Holds a batch and its stock still. The stock row goes first, as it does in a sale. */
@@ -147,11 +175,16 @@ export function medicineRoutes(app: FastifyInstance, sql: Db): void {
   /** Gives a batch number and expiry date to goods that were counted without one. */
   app.post("/api/batches/:id/date", { config: { permission: "stock.write" } }, async (req) => {
     const { id } = idParam.parse(req.params);
-    const body = z.object({ number: batchFields.number, expiry: z.iso.date(), qty: z.int().min(1).max(MAX_QTY) }).parse(req.body);
+    const { id: once, ...body } = z.object({ id: z.uuid(), number: batchFields.number, expiry: z.iso.date(), qty: z.int().min(1).max(MAX_QTY) }).parse(req.body);
     return sql.begin(async (tx) => {
       const batch = await lockBatch(tx, req.me, id);
+      const [saved] = await tx<{ same: boolean }[]>`select batch_id = ${id} and number = ${body.number} and expiry = ${body.expiry}::date and qty = ${body.qty} as same
+        from batch_dates where id = ${once}`;
+      if (saved && !saved.same) throw alreadySaved();
+      if (saved) return { qty: batch.qty };
       if (batch.expiry !== null) throw new AppError(409, "has_date", "This batch already has an expiry date");
       if (body.qty > batch.qty) throw new AppError(409, "not_enough", "There are not that many without a date");
+      await tx`insert into batch_dates ${tx({ ...body, id: once, batchId: id, staffId: req.me.id })}`;
       await tx`update batches set qty = qty - ${body.qty} where id = ${id}`;
       await tx`insert into batches ${tx({ ...body, itemId: batch.itemId, branchId: req.me.branchId })}
         on conflict (item_id, branch_id, number, expiry) do update set qty = batches.qty + excluded.qty`;
@@ -160,16 +193,24 @@ export function medicineRoutes(app: FastifyInstance, sql: Db): void {
     });
   });
 
-  /** Everyone who bought from a batch, for a recall. */
-  app.get("/api/batches/:id/sales", { config: { permission: "stock.write" } }, async (req) => {
+  /** Everyone who may still have some of a batch, for a recall. It follows the batch into every branch this person may see. */
+  app.get("/api/batches/:id/sales", { config: { permission: "stock.write" } }, async (req): Promise<Recall> => {
     const { id } = idParam.parse(req.params);
-    const [batch] = await sql<{ itemId: string; number: string; expiry: string | null }[]>`
-      select item_id, number, to_char(expiry, 'YYYY-MM-DD') as expiry from batches where id = ${id} and branch_id = ${req.me.branchId}`;
+    const at = visibleBranch(req.me);
+    const [batch] = await sql<{ itemId: string; everyBranch: boolean }[]>`select item_id, ${!at} or (select count(*) from branches) = 1 as every_branch
+      from batches where id = ${id} ${at ? sql`and branch_id = ${at}` : sql``}`;
     if (!batch) throw notFound("Batch");
-    return sql<BatchSale[]>`select s.id as sale_id, s.number, s.at, sum(-m.qty)::bigint as qty, c.name as customer_name, coalesce(nullif(c.phone, ''), null) as phone
-      from batch_movements m join stock_movements k on k.id = m.movement_id
-        join sales moved on moved.id = k.sale_id join sales s on s.id = coalesce(moved.refund_of, moved.id) left join customers c on c.id = s.customer_id
-      where m.batch_id = ${id} group by s.id, c.id having sum(m.qty) < 0 order by s.number desc limit 1000`;
+    const sales = await sql<BatchSale[]>`
+      with sold as (select k.sale_id, -sum(m.qty) as qty from batches t
+        join batches b on b.item_id = t.item_id and b.number = t.number and b.expiry is not distinct from t.expiry ${at ? sql`and b.branch_id = ${at}` : sql``}
+        join batch_movements m on m.batch_id = b.id join stock_movements k on k.id = m.movement_id and k.kind = 'sale'
+        where t.id = ${id} group by k.sale_id),
+      kept as (select sold.sale_id, least(sold.qty, (select sum(l.qty) from sale_lines l join sales x on x.id = l.sale_id
+        where l.item_id = ${batch.itemId} and (x.id = sold.sale_id or x.refund_of = sold.sale_id)))::bigint as qty from sold)
+      select s.id as sale_id, s.number, s.at, kept.qty, h.name as branch_name, c.name as customer_name, nullif(c.phone, '') as phone
+      from kept join sales s on s.id = kept.sale_id join branches h on h.id = s.branch_id left join customers c on c.id = s.customer_id
+      where kept.qty > 0 order by s.number desc`;
+    return { sales: [...sales], everyBranch: batch.everyBranch };
   });
 
   // ---- The register of controlled medicines
@@ -183,7 +224,7 @@ export function medicineRoutes(app: FastifyInstance, sql: Db): void {
           join batches b on b.id = m.batch_id where k.sale_id = s.id and k.item_id = l.item_id), '') as batches,
         p.patient, p.id_card, p.doctor, p.doctor_reg, to_char(p.dated, 'YYYY-MM-DD') as dated, f.name as checked_by
       from prescriptions p join sales s on s.id = p.sale_id join sale_lines l on l.sale_id = s.id
-        join medicines d on d.item_id = l.item_id and d.control = 'controlled' join staff f on f.id = p.checked_by
+        join controlled_lines d on d.line_id = l.id join staff f on f.id = p.checked_by
       where s.branch_id = ${req.me.branchId} and ${inDays(sql, range, timezone, "s.at")} order by s.number, l.position`;
   });
 }

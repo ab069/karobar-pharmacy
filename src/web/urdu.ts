@@ -1,6 +1,6 @@
 /** Readable English for this app's roles, activity and codes. */
 export const labels: Record<string, string> = {
-  "pharmacist": "Pharmacist", "free": "Anyone", "prescription": "Needs a prescription", "controlled": "Controlled: prescription and register",
+  "pharmacist": "Pharmacist", "free": "Anyone", "unsorted": "Not sorted", "prescription": "Needs a prescription", "controlled": "Controlled: prescription and register",
   "medicine.control": "Changed who may buy a medicine", "batch.date": "Set an expiry date",
   "detail.control": "Who may buy it", "detail.number": "Batch", "detail.expiry": "Expiry date",
   "Other name (optional)": "Generic name (optional)",
@@ -9,7 +9,7 @@ export const labels: Record<string, string> = {
 
 // Written by a developer. Needs a native reader's review before a pharmacy depends on it.
 export const urdu: Record<string, string> = {
-  "pharmacist": "فارماسسٹ", "free": "ہر کوئی", "prescription": "نسخہ ضروری ہے", "controlled": "کنٹرولڈ: نسخہ اور رجسٹر",
+  "pharmacist": "فارماسسٹ", "free": "ہر کوئی", "unsorted": "طے نہیں", "prescription": "نسخہ ضروری ہے", "controlled": "کنٹرولڈ: نسخہ اور رجسٹر",
   "medicine.control": "دوا خریدنے کی شرط بدلی", "batch.date": "میعاد کی تاریخ لکھی", "detail.control": "کون خرید سکتا ہے", "detail.number": "بیچ", "detail.expiry": "میعاد ختم",
   "Other name (optional)": "جنیرک نام (اختیاری)", "No items yet. Add what you sell on the Items page.": "ابھی کوئی دوا نہیں۔ ادویات کے صفحے پر شامل کریں۔",
   "Medicines": "ادویات", "Medicine": "دوا", "Expiry": "میعاد", "Register": "رجسٹر", "Controlled medicines": "کنٹرولڈ ادویات",
@@ -20,12 +20,24 @@ export const urdu: Record<string, string> = {
   "Find a medicine or batch": "دوا یا بیچ تلاش کریں", "Nothing here.": "یہاں کچھ نہیں۔", "Cost of these goods:": "ان ادویات کی لاگت:", "What to do": "کیا کرنا ہے",
   "{n} days left": "{n} دن باقی", "No date": "تاریخ نہیں", "Write off": "ضائع لکھیں", "Write off {name}": "{name} ضائع لکھیں", "Set date": "تاریخ لکھیں", "Set the date of {name}": "{name} کی تاریخ لکھیں",
   "Buyers": "خریدار", "Who bought {name}": "{name} کس نے خریدی", "How many have this date": "اس تاریخ والی کتنی ہیں", "How many of this batch are there now": "اس بیچ کی اب کتنی ہیں",
-  "Take the pack off the shelf. This removes {n} from stock.": "پیک شیلف سے ہٹا دیں۔ اس سے {n} اسٹاک سے نکل جائیں گے۔", "Nobody has bought from this batch.": "اس بیچ سے کسی نے نہیں خریدا۔", "Not recorded": "درج نہیں",
+  "Take the pack off the shelf. This removes {n} from stock.": "پیک شیلف سے ہٹا دیں۔ اس سے {n} اسٹاک سے نکل جائیں گے۔", "Nobody has any of this batch, as far as the sales show.": "فروخت کے ریکارڈ کے مطابق اس بیچ کی دوا کسی کے پاس نہیں۔", "Not recorded": "درج نہیں",
   "No controlled medicine was sold on these days.": "ان دنوں کوئی کنٹرولڈ دوا نہیں بکی۔", "Patient": "مریض", "Doctor": "ڈاکٹر", "Sold by": "فروخت کنندہ", "{n} returned": "{n} واپس",
   "A pharmacist has to sell this:": "یہ فارماسسٹ ہی فروخت کر سکتا ہے:", "Prescription": "نسخہ", "I have seen the prescription for": "میں نے نسخہ دیکھ لیا ہے:",
   "Controlled medicine: this goes in the register.": "کنٹرولڈ دوا: یہ رجسٹر میں لکھی جائے گی۔", "ID card number": "شناختی کارڈ نمبر", "Doctor's registration number": "ڈاکٹر کا رجسٹریشن نمبر", "Date on the prescription": "نسخے کی تاریخ",
   "A pharmacist has to sell this. It needs a prescription.": "یہ فارماسسٹ ہی فروخت کر سکتا ہے۔ اس کے لیے نسخہ ضروری ہے۔", "Confirm the prescription before you take payment": "ادائیگی سے پہلے نسخے کی تصدیق کریں",
-  "A controlled medicine needs the patient and doctor written down": "کنٹرولڈ دوا کے لیے مریض اور ڈاکٹر کا نام لکھنا ضروری ہے", "The prescription is dated in the future": "نسخے کی تاریخ آنے والے دن کی ہے",
+  "A controlled medicine needs the patient, their ID card and the doctor written down": "کنٹرولڈ دوا کے لیے مریض، اس کا شناختی کارڈ اور ڈاکٹر لکھنا ضروری ہے", "The prescription is dated in the future": "نسخے کی تاریخ آنے والے دن کی ہے",
   "This has already expired. Check the date.": "اس کی میعاد ختم ہو چکی ہے۔ تاریخ دیکھیں۔", "A batch number needs its expiry date": "بیچ نمبر کے ساتھ میعاد کی تاریخ ضروری ہے",
+  "Nobody has said yet who may buy this. I have checked that it may be sold:": "ابھی طے نہیں کہ یہ کون خرید سکتا ہے۔ میں نے دیکھ لیا ہے کہ یہ فروخت ہو سکتی ہے:",
+  "For a child, a parent's.": "بچے کے لیے والدین کا۔", "Choose": "منتخب کریں",
+  "Nobody has said yet who may buy these: {n}. Until then only a pharmacist can sell them.": "ابھی طے نہیں کہ یہ ادویات کون خرید سکتا ہے: {n}۔ تب تک صرف فارماسسٹ فروخت کر سکتا ہے۔",
+  "Sort them now": "ابھی طے کریں", "Sorted {n}": "{n} طے ہو گئیں", "Who may buy these": "یہ کون خرید سکتا ہے", "All sorted.": "سب طے ہو گئیں۔", "Find a medicine": "دوا تلاش کریں",
+  "Find the controlled medicines first, then those that need a prescription. Tick the rest together and mark them for anyone.": "پہلے کنٹرولڈ ادویات تلاش کریں، پھر نسخے والی۔ باقی سب ایک ساتھ چن کر ہر کوئی کے لیے رکھیں۔",
+  "All {n} shown": "دکھائی گئی تمام {n}", "Mark {n} ticked as": "چنی ہوئی {n} کو یوں رکھیں",
+  "Search every batch, sold out ones too": "ہر بیچ میں تلاش کریں، ختم شدہ بھی", "Showing the first {n} of {all}. Search to find the rest.": "{all} میں سے پہلی {n}۔ باقی کے لیے تلاش کریں۔",
+  "Sold out": "ختم", "At most": "زیادہ سے زیادہ", "This covers your branch only. Ask the owner to look too: they see every branch.": "یہ صرف آپ کی برانچ کا ہے۔ مالک سے بھی دیکھنے کو کہیں، وہ ہر برانچ دیکھ سکتا ہے۔",
+  "Packs sold before anyone entered their batch can't be traced.": "جو پیک بیچ لکھنے سے پہلے بک گئے، ان کا پتا نہیں چل سکتا۔",
+  "Some of this is still in stock. Count it to zero before you stop counting it.": "اس کا کچھ اسٹاک باقی ہے۔ گنتی بند کرنے سے پہلے اسے صفر کریں۔",
+  "Some of this stock has expired and can't be sent. Write it off first, or send less.": "اس اسٹاک کے کچھ حصے کی میعاد ختم ہے اور بھیجا نہیں جا سکتا۔ پہلے اسے ضائع لکھیں یا کم بھیجیں۔",
+  "there is not enough left that has not expired": "جس کی میعاد باقی ہے وہ کافی نہیں", "write down its batch number and expiry date first": "پہلے اس کا بیچ نمبر اور میعاد لکھیں",
   "Batch not found": "بیچ نہیں ملا", "There are not that many without a date": "بغیر تاریخ کے اتنی نہیں ہیں", "This batch already has an expiry date": "اس بیچ کی تاریخ پہلے سے درج ہے",
 };
