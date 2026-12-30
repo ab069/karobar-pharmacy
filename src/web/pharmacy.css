@@ -1,0 +1,14 @@
+.rx { display: grid; gap: .6rem; margin: 0 0 .75rem; padding: .75rem; border: 1px solid var(--margin); border-radius: 4px; }
+.rx legend { padding-inline: .4rem; font-weight: 700; }
+.sum .rx input { width: 100%; text-align: start; }
+.sum .rx [type="checkbox"] { width: 1.25rem; flex: none; }
+.rx .pair { display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
+/* The bill grows with the form, so the pay button stays inside it. */
+.till .bill:has(.rx) { height: auto; }
+.rx.short { display: block; }
+.register small { display: block; color: var(--ink-soft); }
+
+@media print {
+  .on-paper { max-width: none; padding: 10mm; font-size: 10pt; }
+  .on-paper table { width: 100%; }
+}
